@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>To‑Do List (Vanilla JS)</title>
+  <style>
+    :root{--bg:#0f1724;--card:#0b1220;--muted:#98a0b3;--accent:#7c3aed;--done:#10b981}
+    *{box-sizing:border-box;font-family:Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial}
+    html,body{height:100%;margin:0;background:linear-gradient(180deg,#071027 0%, #081226 100%);color:#e6eef8}
+    .wrap{max-width:760px;margin:40px auto;padding:24px;background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(0,0,0,0.02));border-radius:12px;box-shadow:0 6px 30px rgba(2,6,23,0.6)}
+    h1{margin:0 0 12px;font-size:20px;letter-spacing:0.2px}
+    .controls{display:flex;gap:8px;margin-bottom:12px}
+    .controls input[type=text]{flex:1;padding:10px 12px;border-radius:8px;border:1px solid rgba(255,255,255,0.06);background:transparent;color:inherit}
+    .controls button{padding:10px 14px;border-radius:8px;border:none;background:var(--accent);color:white;cursor:pointer}
+    .controls button[aria-pressed="true"]{outline:3px solid rgba(124,58,237,0.18)}
+    .toolbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+    .filters{display:flex;gap:8px}
+    .filters button{background:transparent;border:1px solid rgba(255,255,255,0.04);padding:6px 10px;border-radius:8px;color:var(--muted);cursor:pointer}
+    .filters button.active{border-color:rgba(255,255,255,0.08);color:inherit}
+    ul.list{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:8px}
+    li.item{display:flex;align-items:center;gap:10px;padding:12px;border-radius:10px;background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(0,0,0,0.02));border:1px solid rgba(255,255,255,0.03);cursor:grab}
+    li.item.dragging{opacity:0.6;transform:scale(0.995)}
+    .checkbox{width:18px;height:18px;border-radius:6px;border:1px solid rgba(255,255,255,0.08);display:inline-grid;place-items:center;cursor:pointer}
+    .checkbox.checked{background:linear-gradient(90deg,var(--done),#0ea5a5);border:none}
+    .title{flex:1;min-width:0}
+    .title input{width:100%;border:none;background:transparent;color:inherit;font-size:15px}
+    .title .done{opacity:0.7;text-decoration:line-through;color:var(--muted)}
+    .actions{display:flex;gap:8px}
+    .icon-btn{background:transparent;border:none;color:var(--muted);cursor:pointer;padding:6px;border-radius:8px}
+    .small{font-size:13px;color:var(--muted)}
+    .footer{display:flex;justify-content:space-between;align-items:center;margin-top:12px;color:var(--muted)}
+    @media (max-width:520px){.wrap{margin:18px;padding:14px}}
+  </style>
+</head>
+<body>
+  <main class="wrap" role="main">
+    <h1>To‑Do List (Vanilla JS)</h1>
+    <div class="controls">
+      <input id="taskInput" type="text" placeholder="Add a new task and press Enter or click Add" aria-label="New task">
+      <button id="addBtn">Add</button>
+    </div>
+
+    <div class="toolbar">
+      <div class="filters" role="tablist" aria-label="Filters">
+        <button class="filter active" data-filter="all">All</button>
+        <button class="filter" data-filter="active">Active</button>
+        <button class="filter" data-filter="completed">Completed</button>
+      </div>
+      <div class="small"><button id="clearCompleted" class="icon-btn">Clear completed</button></div>
+    </div>
+
+    <ul id="list" class="list" aria-live="polite"></ul>
+
+    <div class="footer">
+      <div id="remaining" class="small">0 items left</div>
+      <div class="small">Double‑click a task to edit. Drag to reorder.</div>
+    </div>
+  </main>
+
+  <script>
+    // Simple to-do app with localStorage and drag-and-drop
+    const LS_KEY = 'todo.v1'
+    const taskInput = document.getElementById('taskInput')
+    const addBtn = document.getElementById('addBtn')
+    const listEl = document.getElementById('list')
+    const filters = document.querySelectorAll('.filter')
+    const clearCompletedBtn = document.getElementById('clearCompleted')
+    const remainingEl = document.getElementById('remaining')
+
+    let tasks = load()
+    let currentFilter = 'all'
+    let dragSrc = null
+
+    function uid(){return Date.now().toString(36) + Math.random().toString(36).slice(2,7)}
+
+    function save(){localStorage.setItem(LS_KEY, JSON.stringify(tasks))}
+    function load(){try{return JSON.parse(localStorage.getItem(LS_KEY)) || []}catch(e){return []}}
+
+    function render(){
+      listEl.innerHTML = ''
+      const filtered = tasks.filter(t => {
+        if(currentFilter === 'active') return !t.done
+        if(currentFilter === 'completed') return t.done
+        return true
+      })
+
+      filtered.forEach(t => listEl.appendChild(createItem(t)))
+      updateRemaining()
+      save()
+    }
+
+    function createItem(task){
+      const li = document.createElement('li')
+      li.className = 'item'
+      li.draggable = true
+      li.dataset.id = task.id
+
+      // drag handlers
+      li.addEventListener('dragstart', e=>{dragSrc = li; li.classList.add('dragging')})
+      li.addEventListener('dragend', e=>{li.classList.remove('dragging'); dragSrc=null; save()})
+      li.addEventListener('dragover', e=>{e.preventDefault()})
+      li.addEventListener('drop', e=>{
+        e.preventDefault()
+        if(!dragSrc || dragSrc === li) return
+        const fromId = dragSrc.dataset.id
+        const toId = li.dataset.id
+        reorder(fromId, toId)
+        render()
+      })
+
+      const cb = document.createElement('div')
+      cb.className = 'checkbox' + (task.done ? ' checked' : '')
+      cb.setAttribute('role','button')
+      cb.setAttribute('aria-pressed', String(task.done))
+      cb.addEventListener('click', ()=>{toggleDone(task.id)})
+
+      const titleWrap = document.createElement('div')
+      titleWrap.className = 'title'
+
+      const input = document.createElement('input')
+      input.type = 'text'
+      input.value = task.text
+      input.readOnly = true
+      input.title = 'Double click to edit'
+      if(task.done) input.classList.add('done')
+
+      // edit on double click
+      input.addEventListener('dblclick', ()=>{input.readOnly = false; input.focus(); placeCaretAtEnd(input)})
+      input.addEventListener('blur', ()=>{input.readOnly = true; updateText(task.id, input.value)})
+      input.addEventListener('keydown', e=>{if(e.key === 'Enter'){input.blur()} if(e.key==='Escape'){input.value = task.text; input.blur()}})
+
+      const actions = document.createElement('div')
+      actions.className = 'actions'
+      const del = document.createElement('button')
+      del.className = 'icon-btn'
+      del.title = 'Delete'
+      del.innerHTML = '🗑️'
+      del.addEventListener('click', ()=>{removeTask(task.id)})
+
+      titleWrap.appendChild(input)
+      li.appendChild(cb)
+      li.appendChild(titleWrap)
+      actions.appendChild(del)
+      li.appendChild(actions)
+
+      return li
+    }
+
+    function placeCaretAtEnd(el){
+      el.focus()
+      if(typeof window.getSelection != "undefined" && typeof document.createRange != "undefined"){
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        range.collapse(false)
+        const sel = window.getSelection()
+        sel.removeAllRanges()
+        sel.addRange(range)
+      }
+    }
+
+    function addTask(text){
+      const trimmed = String(text || '').trim()
+      if(!trimmed) return
+      tasks.unshift({id: uid(), text: trimmed, done: false})
+      render()
+      taskInput.value = ''
+    }
+
+    function removeTask(id){tasks = tasks.filter(t=>t.id!==id); render()}
+    function toggleDone(id){tasks = tasks.map(t=> t.id===id ? {...t, done: !t.done} : t); render()}
+    function updateText(id, newText){tasks = tasks.map(t=> t.id===id ? {...t, text: newText.trim() || t.text} : t); render()}
+
+    function reorder(fromId, toId){
+      const fromIdx = tasks.findIndex(t=>t.id===fromId)
+      const toIdx = tasks.findIndex(t=>t.id===toId)
+      if(fromIdx<0 || toIdx<0) return
+      const [item] = tasks.splice(fromIdx,1)
+      tasks.splice(toIdx,0,item)
+    }
+
+    function clearCompleted(){tasks = tasks.filter(t=>!t.done); render()}
+
+    function updateRemaining(){
+      const rem = tasks.filter(t=>!t.done).length
+      remainingEl.textContent = rem + (rem===1 ? ' item left' : ' items left')
+    }
+
+    // event wiring
+    addBtn.addEventListener('click', ()=>addTask(taskInput.value))
+    taskInput.addEventListener('keydown', e=>{if(e.key==='Enter') addTask(taskInput.value)})
+
+    filters.forEach(f=>f.addEventListener('click', ()=>{
+      filters.forEach(x=>x.classList.remove('active'))
+      f.classList.add('active')
+      currentFilter = f.dataset.filter
+      render()
+    }))
+
+    clearCompletedBtn.addEventListener('click', clearCompleted)
+
+    // initial render
+    render()
+
+    // small accessibility helper: press / to focus input
+    window.addEventListener('keydown', e=>{if(e.key==='/' && document.activeElement.tagName !== 'INPUT') {e.preventDefault(); taskInput.focus()}})
+  </script>
+</body>
+</html>
